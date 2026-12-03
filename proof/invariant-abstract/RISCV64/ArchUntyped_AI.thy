@@ -164,7 +164,8 @@ by ((clarsimp simp:valid_cap_def default_object_def cap_aligned_def
 lemma retype_ret_valid_caps_aobj[Arch_assms]:
   "\<And>ptr sz (s::'state_ext::state_ext state) x6 us n.
   \<lbrakk>pspace_no_overlap_range_cover ptr sz s \<and> x6 \<noteq> ASIDPoolObj \<and>
-  range_cover ptr sz (obj_bits_api (ArchObject x6) us) n \<and> ptr \<noteq> 0\<rbrakk>
+  range_cover ptr sz (obj_bits_api (ArchObject x6) us) n;
+  if arch_is_frame_type x6 then dev \<or> ptr \<noteq> 0 else ptr \<noteq> 0\<rbrakk>
             \<Longrightarrow> \<forall>y\<in>{0..<n}. s
                    \<lparr>kheap := foldr (\<lambda>p kh. kh(p \<mapsto> default_object (ArchObject x6) dev us (cur_domain s))) (map (\<lambda>p. ptr_add ptr (p * 2 ^ obj_bits_api (ArchObject x6) us)) [0..<n])
                               (kheap s)\<rparr> \<turnstile> ArchObjectCap (arch_default_cap x6 (ptr_add ptr (y * 2 ^ obj_bits_api (ArchObject x6) us)) us dev)"

@@ -272,7 +272,8 @@ locale Untyped_AI_arch =
                 \<lparr>kheap := foldr (\<lambda>p kh. kh(p \<mapsto> default_object CapTableObject dev us (cur_domain s))) (map (\<lambda>p. ptr_add ptr (p * 2 ^ obj_bits_api CapTableObject us)) [0..<n])
                            (kheap s)\<rparr> \<turnstile> CNodeCap (ptr_add ptr (y * 2 ^ obj_bits_api CapTableObject us)) us []"
   assumes retype_ret_valid_caps_aobj:
-  "\<And>ptr sz s x6 us n dev. \<lbrakk>pspace_no_overlap_range_cover ptr sz (s::'state_ext state) \<and> x6 \<noteq> ASIDPoolObj \<and> range_cover ptr sz (obj_bits_api (ArchObject x6) us) n \<and> ptr \<noteq> 0 \<comment> \<open>; tp = ArchObject x6\<close>\<rbrakk>
+  "\<And>ptr sz s x6 us n dev. \<lbrakk>pspace_no_overlap_range_cover ptr sz (s::'state_ext state) \<and> x6 \<noteq> ASIDPoolObj \<and> range_cover ptr sz (obj_bits_api (ArchObject x6) us) n;
+                           if arch_is_frame_type x6 then dev \<or> ptr \<noteq> 0 else ptr \<noteq> 0 \<rbrakk>
             \<Longrightarrow> \<forall>y\<in>{0..<n}. s
                    \<lparr>kheap := foldr (\<lambda>p kh. kh(p \<mapsto> default_object (ArchObject x6) dev us (cur_domain s))) (map (\<lambda>p. ptr_add ptr (p * 2 ^ obj_bits_api (ArchObject x6) us)) [0..<n])
                               (kheap s)\<rparr> \<turnstile> ArchObjectCap (arch_default_cap x6 (ptr_add ptr (y * 2 ^ obj_bits_api (ArchObject x6) us)) us dev)"
@@ -1350,18 +1351,19 @@ lemma obj_at_foldr_intro:
   "P obj \<and> p \<in> set xs \<Longrightarrow> obj_at P p (s \<lparr> kheap := foldr (\<lambda>p ps. ps (p \<mapsto> obj)) xs (kheap s) \<rparr>)"
   by (clarsimp simp: obj_at_def foldr_upd_app_if)
 
-
 context Untyped_AI_arch begin
 lemma retype_ret_valid_caps:
   "\<lbrace>pspace_no_overlap_range_cover ptr sz
       and K (tp = Structures_A.CapTableObject \<longrightarrow> us > 0)
       and K (tp = Untyped \<longrightarrow> untyped_min_bits \<le> us)
       and K (tp \<noteq> ArchObject ASIDPoolObj)
-      and K (range_cover ptr sz (obj_bits_api tp us) n \<and> ptr \<noteq> 0)\<rbrace>
+      and K (range_cover ptr sz (obj_bits_api tp us) n
+             \<and> (if tp = Untyped \<or> is_frame_type tp then dev \<or> ptr \<noteq> 0 else ptr \<noteq> 0))\<rbrace>
         retype_region ptr n us tp dev\<lbrace>\<lambda>rv (s::'state_ext state). \<forall>y\<in>set rv. s \<turnstile> default_cap tp y us dev\<rbrace>"
+  apply (simp split del: if_split add: if_apply_def2)
   apply (simp add: retype_region_def split del: if_split cong: if_cong)
   apply wp
-  apply (case_tac tp,simp_all)
+  apply (case_tac tp, simp_all add: is_frame_type_def)
    defer
       apply ((clarsimp simp:valid_cap_def default_object_def cap_aligned_def
         is_obj_defs well_formed_cnode_n_def empty_cnode_def
@@ -1387,6 +1389,7 @@ lemma retype_ret_valid_caps:
                del:atLeastAtMost_iff atLeastatMost_subset_iff atLeastLessThan_iff
            Int_atLeastAtMost atLeastatMost_empty_iff)
    apply blast
+  apply (cases dev; simp)
   apply (erule(2) range_cover_no_0)
  done
 end
@@ -1804,12 +1807,10 @@ lemma set_cap_valid_mdb_simple:
    done
  qed
 
-
-
 lemma set_free_index_valid_pspace_simple:
   "\<lbrace>\<lambda>s. valid_mdb s \<and> valid_pspace s \<and> pspace_no_overlap_range_cover ptr sz s
    \<and> descendants_range_in {ptr .. ptr+2^sz - 1} cref s
-   \<and> cte_wp_at (\<lambda>c. is_untyped_cap c \<and> cap_bits c = sz \<and> obj_ref_of c = ptr) cref s
+   \<and> cte_wp_at (\<lambda>c. is_untyped_cap c \<and> cap_bits c = sz \<and> obj_ref_of c = ptr \<and> cap_is_device c = dev) cref s
    \<and> idx \<le> 2^ sz\<rbrace>
   set_cap (UntypedCap dev ptr sz idx) cref
  \<lbrace>\<lambda>rv s'. valid_pspace s'\<rbrace>"
@@ -2152,7 +2153,8 @@ abbreviation(input)
 abbreviation(input)
   "usable_range ==  {ptr..(ptr && ~~ mask sz) + 2 ^ sz - 1}"
 
-lemma not_0_ptr[simp]: "ptr\<noteq> 0"
+(* FIXME this is true, but currently not very useful as usable_range_disjoint relied on ptr \<noteq> 0 *)
+lemma not_0_ptr: "dev \<or> ptr \<noteq> 0"
   using misc vui
   apply (clarsimp simp: cte_wp_at_caps_of_state)
   apply (drule(1) caps_of_state_valid)
@@ -2291,9 +2293,10 @@ lemma slots_invD: "\<And>x. x \<in> set slots \<Longrightarrow>
 
 lemma usable_range_disjoint:
   "usable_untyped_range (UntypedCap dev (ptr && ~~ mask sz) sz
-   (unat ((ptr && mask sz) + of_nat (length slots) * 2 ^ obj_bits_api tp us))) \<inter>
+     (unat ((ptr && mask sz) + of_nat (length slots) * 2 ^ obj_bits_api tp us))) \<inter>
    {ptr..ptr + of_nat (length slots) * 2 ^ obj_bits_api tp us - 1} = {}"
   proof -
+(*
   have idx_compare''[simp]:
    "unat ((ptr && mask sz) + (of_nat (length slots) * (2::machine_word) ^ obj_bits_api tp us)) < 2 ^ sz
     \<Longrightarrow> ptr + of_nat (length slots) * 2 ^ obj_bits_api tp us - 1
@@ -2304,7 +2307,11 @@ lemma usable_range_disjoint:
   apply (simp add:shiftl_t2n range_cover_unat[OF cover] field_simps)
   apply (simp add:range_cover.sz[where 'a=machine_word_len, folded word_bits_def, OF cover])+
   done
+*)
   show ?thesis
+   apply (simp add: mask_out_sub_mask blah)
+apply (intro impI)
+
    apply (clarsimp simp:mask_out_sub_mask blah)
    apply (drule idx_compare'')
    apply (simp add:not_le[symmetric])
@@ -3673,7 +3680,7 @@ lemma invoke_untyp_invs':
 
     note neg_mask_add_mask = word_plus_and_or_coroll2[symmetric,where w = "mask sz" and t = ptr,symmetric]
 
-    have p_neq_0:"ptr \<noteq> 0"
+    have p_neq_0: "dev \<or> ptr \<noteq> 0"
       using cte_at invs
       apply (clarsimp simp:cte_wp_at_caps_of_state)
       apply (drule(1) caps_of_state_valid)+
@@ -3720,7 +3727,7 @@ lemma invoke_untyp_invs':
        apply (cut_tac vui Q Q' invs)
        apply (clarsimp simp: cte_wp_at_caps_of_state slot_not_in)
        apply blast
-
+      supply if_split[split del]
       apply (simp add: cte_wp_at_conj ball_conj_distrib
                        split del: if_split
               | wp hoare_vcg_const_Ball_lift set_tuple_pick
@@ -3800,7 +3807,7 @@ lemma invoke_untyp_invs':
         simp_all add: cte_wp_at_caps_of_state split del: if_split)
        apply (rule conjI, (rule refl | assumption))+
        apply clarsimp
-      apply (simp add: invoke_untyped_proofs.simps p_neq_0)
+      apply (simp add: invoke_untyped_proofs.simps p_neq_0 cong: if_cong)
       apply (simp add: arg_cong[OF mask_out_sub_mask, where f="\<lambda>y. x - y" for x]
                        field_simps invoke_untyped_proofs.idx_le_new_offs
                        invoke_untyped_proofs.idx_compare'
@@ -3808,23 +3815,23 @@ lemma invoke_untyp_invs':
                        word_bw_assocs)
       apply (frule cte_wp_at_pspace_no_overlapI)
          apply (simp add: cte_wp_at_caps_of_state)
-        apply clarsimp
+        apply (clarsimp split: if_split)
        apply (simp add: invoke_untyped_proofs.szw)
       apply (cut_tac s=s in obj_is_device_vui_eq[where ui=ui])
        apply (clarsimp simp: ui cte_wp_at_caps_of_state)
        apply (simp_all add: field_simps ui)
-       apply (intro conjI; clarsimp)
-
-       apply (intro conjI)
-        apply (clarsimp simp: add.commute)
-       apply (clarsimp dest!:retype_addrs_subset_ptr_bits)
+       apply (intro conjI; clarsimp split: if_split)
       apply (intro conjI)
 
-             (* slots not in retype_addrs *)
-             apply (clarsimp dest!:retype_addrs_subset_ptr_bits)
-             apply (drule(1) invoke_untyped_proofs.slots_invD)
-             apply (drule(1) subsetD)
-             apply (simp add:p_assoc_help)
+              (* slots not in retype_addrs *)
+              apply (clarsimp dest!:retype_addrs_subset_ptr_bits)
+              apply (drule(1) invoke_untyped_proofs.slots_invD)
+              apply (drule(1) subsetD)
+              apply (simp add:p_assoc_help)
+
+             (* ptr \<noteq> 0 for non-device untyped *)
+             using p_neq_0
+             apply (clarsimp split: if_split)
 
             (* not global refs*)
             apply (simp add: Int_commute, erule disjoint_subset2[rotated])
@@ -3844,9 +3851,12 @@ lemma invoke_untyp_invs':
         apply (simp add: atLeastatMost_subset_iff word_and_le2)
 
        (* new untyped range disjoint *)
+subgoal (* FIXME invoke_untyped_proofs.usable_range_disjoint currently broken *)
        apply (drule invoke_untyped_proofs.usable_range_disjoint)
        apply (clarsimp simp: field_simps mask_out_sub_mask shiftl_t2n)
+sorry
 
+supply if_split[split]
       (* something about caps *)
       apply clarsimp
       apply (frule untyped_mdb_descendants_range, clarsimp+,

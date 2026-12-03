@@ -291,6 +291,14 @@ lemma valid_untyped_helper [Arch_assms]:
      apply simp
      apply (drule(1) disjoint_subset2[rotated])
      apply (simp add: Int_ac)
+
+      apply (drule(2) subset_trans[THEN disjoint_subset2])
+      apply (drule Int_absorb2)+
+      apply (simp add: is_cap_simps free_index_of_def)
+     apply simp
+     apply (drule(1) disjoint_subset2[rotated])
+     apply (simp add: Int_ac)
+
     apply (simp add: is_cap_simps free_index_of_def)
     apply (thin_tac "\<forall>x. Q x" for Q)
     apply (clarsimp simp: default_obj_range Int_ac tyunt cap_aligned_def
@@ -301,12 +309,20 @@ lemma valid_untyped_helper [Arch_assms]:
      apply (frule aligned_ranges_subset_or_disjoint)
       apply (erule retype_addrs_aligned[where sz = sz]; simp add: range_cover_def word_bits_def)
      apply (clarsimp simp: default_obj_range Int_ac tyunt)
-     apply (erule disjE)
+     apply (elim disjE)
       apply (simp add: cte_wp_at_caps_of_state)
       apply (drule cn[unfolded caps_no_overlap_def,THEN bspec,OF ranI])
       apply (simp flip: p_assoc_help)
       apply blast
      apply blast
+
+      apply (simp add: cte_wp_at_caps_of_state)
+      apply (drule cn[unfolded caps_no_overlap_def,THEN bspec,OF ranI])
+      apply (simp flip: p_assoc_help)
+      apply blast
+     apply blast
+
+(* FIXME arch-split: cleanup *)
     apply simp
     done
   qed

@@ -352,7 +352,7 @@ definition
 where
   "valid_cap_ref c s \<equiv> case c of
     NullCap \<Rightarrow> True
-  | UntypedCap dev p b idx \<Rightarrow> valid_untyped c s \<and> idx \<le> 2^ b \<and> p \<noteq> 0
+  | UntypedCap dev p b idx \<Rightarrow> valid_untyped c s \<and> idx \<le> 2^ b \<and> (dev \<or> p \<noteq> 0)
   | EndpointCap r badge rights \<Rightarrow> ep_at r s
   | NotificationCap r badge rights \<Rightarrow> ntfn_at r s
   | CNodeCap r bits guard \<Rightarrow> cap_table_at bits r s
@@ -371,7 +371,7 @@ definition
 where
   "valid_cap c s \<equiv> cap_aligned c \<and> (case c of
     NullCap \<Rightarrow> True
-  | UntypedCap dev p b f \<Rightarrow> valid_untyped c s \<and> untyped_min_bits \<le> b \<and> f \<le> 2 ^ b \<and> p \<noteq> 0
+  | UntypedCap dev p b f \<Rightarrow> valid_untyped c s \<and> untyped_min_bits \<le> b \<and> f \<le> 2 ^ b \<and> (dev \<or> p \<noteq> 0)
   | EndpointCap r badge rights \<Rightarrow> ep_at r s
   | NotificationCap r badge rights \<Rightarrow>
          ntfn_at r s \<and> AllowGrant \<notin> rights \<and> AllowGrantReply \<notin> rights
